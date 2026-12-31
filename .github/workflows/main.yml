@@ -1,0 +1,57 @@
+name: Build YAO Ui
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - name: Checkout upstream Seelen UI (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: eythaann/Seelen-UI
+          ref: 63c14f8
+
+      - name: Checkout patch repo
+        uses: actions/checkout@v4
+        with:
+          path: patch-repo
+
+      - name: Apply YAO Ui patch
+        shell: bash
+        run: git apply patch-repo/yao-ui.patch
+
+      - name: Setup (upstream action)
+        uses: ./.github/actions/setup
+        with:
+          rust-targets: x86_64-pc-windows-msvc
+          cache-key-prefix: rust-build-x86_64-pc-windows-msvc
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Build Hook DLL
+        run: cargo build --release --target x86_64-pc-windows-msvc -p sluhk
+
+      # Signing key not ready: disable updater artifacts so build does not
+      # require TAURI_SIGNING_PRIVATE_KEY. Re-enable when publishing updates.
+      - name: Disable updater artifacts (no signing key yet)
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const p='src/tauri.conf.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));c.bundle.createUpdaterArtifacts=false;fs.writeFileSync(p,JSON.stringify(c,null,2));"
+
+      - name: Build NSIS bundle (unsigned)
+        run: npx tauri build --ci --verbose --bundles nsis --no-sign --target x86_64-pc-windows-msvc
+
+      - name: Upload NSIS installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: yao-ui-nsis-x64
+          path: target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          if-no-files-found: error
