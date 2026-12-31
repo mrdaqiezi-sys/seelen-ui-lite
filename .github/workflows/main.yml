@@ -16,7 +16,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: eythaann/Seelen-UI
-          ref: 63c14f8
+          ref: 63c14f89965861fda4fc0b813757e6740df0c0de
 
       - name: Checkout patch repo
         uses: actions/checkout@v4
