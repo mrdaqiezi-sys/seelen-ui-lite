@@ -296,6 +296,23 @@ index c892e93..0000000
 -        }
 -    });
 -}
+diff --git a/src/background/utils/integrity/checksums.rs b/src/background/utils/integrity/checksums.rs
+index 0b78454..7b434b6 100644
+--- a/src/background/utils/integrity/checksums.rs
++++ b/src/background/utils/integrity/checksums.rs
+@@ -92,6 +92,12 @@ fn verify_external_signature(file: &Path, signature_file: &Path, key_base64: &st
+     let checksums_content = std::fs::read(file)?;
+     let signature_content = std::fs::read_to_string(signature_file)?;
+ 
++    // YAO Ui方案A（自用临时）：占位sig跳过验签；方案B恢复强制签名后删此分支。
++    if signature_content.trim() == "NOT SIGNED NEEDED FOR DEBUG" {
++        log::warn!("Placeholder signature, skipping verification (YAO Ui方案A自用临时)");
++        return Ok(());
++    }
++
+     slu_utils::signature::verify_minisign(&checksums_content, &signature_content, key_base64)?;
+     log::trace!("Signature verification successful for {}", file.display());
+     Ok(())
 diff --git a/src/background/utils/updater.rs b/src/background/utils/updater.rs
 index 4fa8144..6931131 100644
 --- a/src/background/utils/updater.rs
@@ -329,6 +346,34 @@ index 4fa8144..6931131 100644
                      .try_into()
                      .expect("Failed to parse url"),
              ])?
+diff --git a/src/build.rs b/src/build.rs
+index 1df1c37..8b854d7 100644
+--- a/src/build.rs
++++ b/src/build.rs
+@@ -56,10 +56,19 @@ where
+ }
+ 
+ fn sign_sha256sums(path: &PathBuf) {
+-    let key_base64 =
+-        std::env::var("TAURI_SIGNING_PRIVATE_KEY").expect("TAURI_SIGNING_PRIVATE_KEY missing");
+-    let password = std::env::var("TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
+-        .expect("TAURI_SIGNING_PRIVATE_KEY_PASSWORD missing");
++    // YAO Ui方案A（自用临时）：无签名密钥时写占位sig出包，不panic；
++    // 方案B拿到自有密钥后恢复强制签名（删此分支即可）。
++    let (Ok(key_base64), Ok(password)) = (
++        std::env::var("TAURI_SIGNING_PRIVATE_KEY"),
++        std::env::var("TAURI_SIGNING_PRIVATE_KEY_PASSWORD"),
++    ) else {
++        std::fs::write(
++            path.with_extension("sig"),
++            "NOT SIGNED NEEDED FOR DEBUG",
++        )
++        .unwrap();
++        return;
++    };
+ 
+     let data = std::fs::read(path).expect("Failed to read SHA256SUMS file");
+     let signature = sign_minisign(&data, &key_base64, password).expect("Failed to sign data");
 diff --git a/src/static/themes/yao-dark/i18n/description.yml b/src/static/themes/yao-dark/i18n/description.yml
 new file mode 100644
 index 0000000..8545e4e
