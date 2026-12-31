@@ -1,0 +1,450 @@
+diff --git a/README.md b/README.md
+index f0840ea..fbc6ef1 100644
+--- a/README.md
++++ b/README.md
+@@ -1,8 +1,11 @@
+ <h1 align="center">
+   <img src="src/static/icons/app/icon.svg" width="44" align="top" alt="Seelen UI Logo" />
+-  Seelen UI
++  YAO Ui
+ </h1>
+ 
++> **YAO Ui 是 Seelen UI（eythaann/Seelen-UI，AGPL-3.0）的二开 fork**，姚总自用轻量化版，非原创。原作者署名与 LICENSE 文件完整保留，原项目说明在下方。
++
++
+ <h2 align="center">
+   Fully Customizable Desktop Environment for Windows
+   <br/>
+diff --git a/libs/core/src/state/settings/by_widget.rs b/libs/core/src/state/settings/by_widget.rs
+index 28a85be..a672651 100644
+--- a/libs/core/src/state/settings/by_widget.rs
++++ b/libs/core/src/state/settings/by_widget.rs
+@@ -14,7 +14,7 @@ const SYSTEM_WIDGET_IDS: &[&str] = &[
+     "@seelen/tooltip",
+ ];
+ 
+-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
++#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+ #[cfg_attr(all(feature = "gen-binds", not(feature = "salvo")), derive(ts_rs::TS))]
+ #[serde(default)]
+ pub struct SettingsByWidget {
+@@ -30,6 +30,30 @@ pub struct SettingsByWidget {
+     pub others: HashMap<WidgetId, GenericWidgetSettings>,
+ }
+ 
++impl Default for SettingsByWidget {
++    fn default() -> Self {
++        // yao-lite: flyouts is event-driven with no widget-trigger entry point, so
++        // `lazy: true` would leave it permanently unstarted. Default-disable it
++        // instead (fresh configs only; re-enable in Settings > Widgets) to avoid
++        // one resident webview. Existing settings.json files are unaffected.
++        let mut others = HashMap::new();
++        others.insert(
++            WidgetId::from("@seelen/flyouts"),
++            GenericWidgetSettings {
++                enabled: false,
++                ..Default::default()
++            },
++        );
++        Self {
++            weg: SeelenWegSettings::default(),
++            fancy_toolbar: FancyToolbarSettings::default(),
++            wm: WindowManagerSettings::default(),
++            wall: SeelenWallSettings::default(),
++            others,
++        }
++    }
++}
++
+ impl SettingsByWidget {
+     /// Returns the user-configured key overrides (`shortcut_id -> keys`) for the given widget.
+     pub fn get_shortcut_overrides(&self, widget_id: &WidgetId) -> &HashMap<String, Vec<String>> {
+diff --git a/libs/core/src/state/settings/mod.rs b/libs/core/src/state/settings/mod.rs
+index f45d253..e297b44 100644
+--- a/libs/core/src/state/settings/mod.rs
++++ b/libs/core/src/state/settings/mod.rs
+@@ -339,7 +339,7 @@ pub struct WmAnimations {
+ impl Default for WmAnimations {
+     fn default() -> Self {
+         Self {
+-            enabled: true,
++            enabled: false, // yao-lite: animations off by default
+             duration_ms: 200,
+             ease_function: "EaseOut".into(),
+         }
+@@ -368,6 +368,10 @@ impl Default for FloatingWindowSettings {
+ impl Default for WindowManagerSettings {
+     fn default() -> Self {
+         Self {
++            // yao-lite: tiling off by default; this same flag is the widget-level
++            // switch (SettingsByWidget::is_enabled), so no webview is created.
++            // Do NOT add `lazy: true` to its metadata: when enabled, the overlay
++            // has no widget-trigger entry point and would never start.
+             enabled: false,
+             shortcuts: None,
+             auto_stacking_by_category: true,
+@@ -427,7 +431,12 @@ pub struct SeelenWallSettings {
+ impl Default for SeelenWallSettings {
+     fn default() -> Self {
+         Self {
+-            enabled: true,
++            // yao-lite: dynamic wallpaper off by default (biggest idle saver).
++            // This same flag is the widget-level switch
++            // (SettingsByWidget::is_enabled -> manager drops the deployment),
++            // so no wallpaper webview is created at all. Re-enable in
++            // Settings > Widgets > wallpaper-manager to restore.
++            enabled: false,
+             shortcuts: None,
+             interval: 300, // 5min
+             randomize: false,
+@@ -559,11 +568,11 @@ impl Default for Settings {
+             shortcuts: SluShortcutsSettings::default(),
+             drpc: false,
+             old_active_themes: Vec::new(),
+-            active_themes: vec!["@default/theme".into()],
++            active_themes: vec!["@default/theme".into(), "@yao/yao-dark".into()], // yao-lite
+             active_icon_packs: vec!["@system/icon-pack".into()],
+             monitors_v3: HashMap::new(),
+             dev_tools: false,
+-            language: Self::get_app_language(),
++            language: "zh-CN".to_string(), // yao-lite: default Simplified Chinese
+             date_format: "ddd D MMM, hh:mm A".to_owned(),
+             start_of_week: StartOfWeek::default(),
+             updater: UpdaterSettings::default(),
+@@ -573,12 +582,12 @@ impl Default for Settings {
+             wallpaper_collections: Vec::new(),
+             hardware_acceleration: true,
+             unstable_optimizations: false,
+-            polling_interval: 3,
++            polling_interval: 5, // yao-lite: 3s -> 5s system polling
+             streaming_mode: false,
+-            backup_sync_enabled: true,
+-            suspend_on_game_mode: false,
++            backup_sync_enabled: false, // yao-lite: no cloud backup sync by default
++            suspend_on_game_mode: true, // yao-lite: suspend webviews in GameMode
+             unlock_shortcuts: false,
+-            season_events: true,
++            season_events: false, // yao-lite: no seasonal theme/wallpaper takeover
+         }
+     }
+ }
+@@ -784,7 +793,7 @@ pub struct PerformanceModeSettings {
+ impl Default for PerformanceModeSettings {
+     fn default() -> Self {
+         Self {
+-            default: PerformanceMode::Disabled,
++            default: PerformanceMode::Minimal, // yao-lite: disable heavy window animations/effects
+             on_battery: PerformanceMode::Minimal,
+             on_energy_saver: PerformanceMode::Extreme,
+         }
+diff --git a/package.json b/package.json
+index c3ea3ad..12e3802 100644
+--- a/package.json
++++ b/package.json
+@@ -1,7 +1,7 @@
+ {
+-  "name": "seelen-ui",
++  "name": "yao-ui",
+   "version": "2.9.0",
+-  "description": "Seelen UI Project",
++  "description": "YAO Ui - lightweight Windows desktop (Seelen UI fork, AGPL-3.0)",
+   "type": "module",
+   "workspaces": [
+     "libs/core"
+diff --git a/src/background/main.rs b/src/background/main.rs
+index 4d7b7aa..10b489b 100644
+--- a/src/background/main.rs
++++ b/src/background/main.rs
+@@ -19,7 +19,6 @@ mod system_modules;
+ mod tauri_context;
+ mod tauri_handlers;
+ mod tauri_plugins;
+-mod telemetry;
+ mod utils;
+ mod virtual_desktops;
+ mod widgets;
+@@ -166,7 +165,7 @@ async fn setup(app_handle: &tauri::AppHandle<tauri::Wry>) -> Result<()> {
+     SeelenUI::start().await?;
+ 
+     warn_if_elevated(app_handle);
+-    telemetry::start_telemetry();
++    // yao-lite: usage reporting removed entirely (module deleted)
+     backups::infrastructure::start_backup_sync();
+     Ok(())
+ }
+diff --git a/src/background/system_modules/languages/application/windows.rs b/src/background/system_modules/languages/application/windows.rs
+index 82a2c98..73bd042 100644
+--- a/src/background/system_modules/languages/application/windows.rs
++++ b/src/background/system_modules/languages/application/windows.rs
+@@ -38,7 +38,8 @@ use crate::{
+ };
+ 
+ /// How often the active input profile and IME state are checked, the OS doesn't notify them.
+-const POLL_INTERVAL: Duration = Duration::from_secs(1);
++/// yao-lite: 1s -> 2s (compromise: IME indicator lag stays tolerable)
++const POLL_INTERVAL: Duration = Duration::from_secs(2);
+ 
+ #[allow(clippy::upper_case_acronyms)]
+ type LANGID = u16;
+diff --git a/src/background/system_modules/notifications/application/windows/mod.rs b/src/background/system_modules/notifications/application/windows/mod.rs
+index fdd8e27..3b1e47d 100644
+--- a/src/background/system_modules/notifications/application/windows/mod.rs
++++ b/src/background/system_modules/notifications/application/windows/mod.rs
+@@ -36,7 +36,8 @@ use crate::{
+ };
+ 
+ /// Interval of the polling used when the change notifications are not available.
+-const POLL_INTERVAL: Duration = Duration::from_secs(1);
++/// yao-lite: 1s -> 3s (fallback path only; event-driven path unaffected)
++const POLL_INTERVAL: Duration = Duration::from_secs(3);
+ 
+ type EventCallback = Arc<dyn Fn(NotificationsSysEvent) + Send + Sync>;
+ 
+diff --git a/src/background/telemetry.rs b/src/background/telemetry.rs
+deleted file mode 100644
+index c892e93..0000000
+--- a/src/background/telemetry.rs
++++ /dev/null
+@@ -1,90 +0,0 @@
+-use std::time::Duration;
+-
+-use serde::Serialize;
+-use uuid::Uuid;
+-
+-use crate::get_tokio_handle;
+-
+-#[cfg(dev)]
+-const TELEMETRY_ENDPOINT: &str = "https://telemetry.staging.seelen.io/events";
+-#[cfg(not(dev))]
+-const TELEMETRY_ENDPOINT: &str = "https://telemetry.seelen.io/events";
+-
+-/// Mirrors `TelemetryEventContext` from the sl-telemetry server.
+-/// Uses `tag = "eventName"` and `rename_all = "camelCase"` to match the server's serde config.
+-#[derive(Debug, Serialize)]
+-#[serde(rename_all_fields = "camelCase", tag = "eventName")]
+-pub enum TelemetryEvent {
+-    SeelenUIUsage {
+-        install_id: uuid::Uuid,
+-        os_version: String,
+-        app_version: String,
+-    },
+-}
+-
+-fn os_version_string() -> String {
+-    let info = os_info::get();
+-    format!("{} {}", info.os_type(), info.version())
+-}
+-
+-async fn send_event(install_id: Uuid) {
+-    let event = TelemetryEvent::SeelenUIUsage {
+-        install_id,
+-        os_version: os_version_string(),
+-        app_version: env!("CARGO_PKG_VERSION").to_string(),
+-    };
+-
+-    let body = match serde_json::to_string(&event) {
+-        Ok(b) => b,
+-        Err(err) => {
+-            log::debug!("Telemetry: failed to serialize event: {err:?}");
+-            return;
+-        }
+-    };
+-
+-    let client = reqwest::Client::new();
+-    match client
+-        .post(TELEMETRY_ENDPOINT)
+-        .header("Content-Type", "application/json")
+-        .body(body)
+-        .timeout(Duration::from_secs(10))
+-        .send()
+-        .await
+-    {
+-        Ok(resp) if resp.status().is_success() => {
+-            log::debug!("Telemetry: event sent (status {})", resp.status());
+-        }
+-        Ok(resp) => {
+-            let status = resp.status();
+-            let body = resp.text().await.unwrap_or_default();
+-            log::debug!("Telemetry: server responded with {status}: {body}");
+-        }
+-        Err(err) => {
+-            log::debug!("Telemetry: request failed: {err:?}");
+-        }
+-    }
+-}
+-
+-/// Spawns a background task that sends a `SeelenUIUsage` telemetry event
+-/// immediately on startup and then every 10 minutes.
+-///
+-/// Errors obtaining the install ID are logged but do not affect the rest of the app.
+-pub fn start_telemetry() {
+-    let install_id = match crate::platform::install_id::get_or_create() {
+-        Ok(id) => id,
+-        Err(err) => {
+-            log::warn!("Telemetry: could not obtain install_id, skipping: {err:?}");
+-            return;
+-        }
+-    };
+-
+-    get_tokio_handle().spawn(async move {
+-        let mut interval = tokio::time::interval(Duration::from_secs(10 * 60));
+-        loop {
+-            interval.tick().await; // first tick fires immediately
+-            if crate::platform::session::is_interactive() {
+-                send_event(install_id).await;
+-            }
+-        }
+-    });
+-}
+diff --git a/src/background/utils/updater.rs b/src/background/utils/updater.rs
+index 4fa8144..6931131 100644
+--- a/src/background/utils/updater.rs
++++ b/src/background/utils/updater.rs
+@@ -9,7 +9,9 @@ use crate::{
+     state::FULL_STATE,
+ };
+ 
+-pub static SIGN_PUB_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ4QjU1RUI0NEM0NzBERUIKUldUckRVZE10RjYxU0lpaERvdklYL05DVlg0Sk9EVngvaEgzZjMvU1NNemJTZXZ1K0dNVXU3ZkQK";
++// yao-lite: replace with Yao's own minisign public key before first release.
++// Generate locally: npx tauri signer generate -w ~/.tauri/seelen-yao.key (private key NEVER in chat/repo; store in GitHub Secrets TAURI_SIGNING_PRIVATE_KEY)
++pub static SIGN_PUB_KEY: &str = "REPLACE_WITH_YAO_MINISIGN_PUBKEY";
+ 
+ pub async fn check_for_updates() -> Result<Option<Update>> {
+     // Only the NSIS installer build self-updates through the Tauri updater: every other
+@@ -29,7 +31,7 @@ pub async fn check_for_updates() -> Result<Option<Update>> {
+             .updater_builder()
+             .pubkey(SIGN_PUB_KEY)
+             .endpoints(vec![
+-                "https://github.com/eythaann/Seelen-UI/releases/download/nightly/latest.json"
++                "https://github.com/mrdaqiezi-sys/seelen-ui-lite/releases/download/nightly/latest.json"
+                     .try_into()
+                     .expect("Failed to parse url"),
+             ])?
+@@ -43,7 +45,7 @@ pub async fn check_for_updates() -> Result<Option<Update>> {
+             .updater_builder()
+             .pubkey(SIGN_PUB_KEY)
+             .endpoints(vec![
+-                "https://github.com/eythaann/Seelen-UI/releases/latest/download/latest.json"
++                "https://github.com/mrdaqiezi-sys/seelen-ui-lite/releases/latest/download/latest.json"
+                     .try_into()
+                     .expect("Failed to parse url"),
+             ])?
+diff --git a/src/static/themes/yao-dark/i18n/description.yml b/src/static/themes/yao-dark/i18n/description.yml
+new file mode 100644
+index 0000000..8545e4e
+--- /dev/null
++++ b/src/static/themes/yao-dark/i18n/description.yml
+@@ -0,0 +1,2 @@
++en: Dark gray solid surfaces, cyan accent, no blur, no animations. Low resource use.
++zh-CN: 深灰实色、青色点缀、无模糊无动画，低占用。
+diff --git a/src/static/themes/yao-dark/i18n/display_name.yml b/src/static/themes/yao-dark/i18n/display_name.yml
+new file mode 100644
+index 0000000..26e46e6
+--- /dev/null
++++ b/src/static/themes/yao-dark/i18n/display_name.yml
+@@ -0,0 +1,2 @@
++en: Yao Dark (Lite)
++zh-CN: 姚总深色（轻量）
+diff --git a/src/static/themes/yao-dark/metadata.yml b/src/static/themes/yao-dark/metadata.yml
+new file mode 100644
+index 0000000..7965979
+--- /dev/null
++++ b/src/static/themes/yao-dark/metadata.yml
+@@ -0,0 +1,10 @@
++id: "@yao/yao-dark"
++metadata:
++  displayName: !extend i18n/display_name.yml
++  description: !extend i18n/description.yml
++  tags:
++    - toolbar
++    - weg
++styles:
++  "@seelen/fancy-toolbar": !include styles/toolbar.css
++  "@seelen/weg": !include styles/weg.css
+diff --git a/src/static/themes/yao-dark/styles/toolbar.css b/src/static/themes/yao-dark/styles/toolbar.css
+new file mode 100644
+index 0000000..49829da
+--- /dev/null
++++ b/src/static/themes/yao-dark/styles/toolbar.css
+@@ -0,0 +1,17 @@
++/* yao-lite: solid dark, no translucency/blur, no transitions */
++.ft-bar {
++  background-color: #1c1f24;
++  transition: none !important;
++  animation: none !important;
++}
++.ft-bar-item {
++  transition: none !important;
++  animation: none !important;
++}
++.ft-bar-item.ft-bar-item-clickable:hover {
++  background-color: #2a2f36;
++}
++.ft-bar-item-badge {
++  background-color: #22d3ee;
++  color: #0b1220;
++}
+diff --git a/src/static/themes/yao-dark/styles/weg.css b/src/static/themes/yao-dark/styles/weg.css
+new file mode 100644
+index 0000000..ba602af
+--- /dev/null
++++ b/src/static/themes/yao-dark/styles/weg.css
+@@ -0,0 +1,9 @@
++/* yao-lite: solid dark dock, no translucency/blur, no transitions */
++.taskbar {
++  background-color: #1c1f24;
++  transition: none !important;
++  animation: none !important;
++}
++.taskbar * {
++  transition: none !important;
++}
+diff --git a/src/static/widgets/apps-menu/metadata.yml b/src/static/widgets/apps-menu/metadata.yml
+index eb2de23..81012ec 100644
+--- a/src/static/widgets/apps-menu/metadata.yml
++++ b/src/static/widgets/apps-menu/metadata.yml
+@@ -6,7 +6,7 @@ instances: Single
+ loader: Internal
+ preset: Overlay
+ hidden: true
+-# lazy: true
++lazy: true # yao-lite: no resident webview until first triggered (Win key / start menu)
+ settings:
+   - type: select
+     key: defaultView
+diff --git a/src/tauri.conf.json b/src/tauri.conf.json
+index ad59d5a..75f583e 100644
+--- a/src/tauri.conf.json
++++ b/src/tauri.conf.json
+@@ -1,6 +1,6 @@
+ {
+   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+-  "productName": "Seelen UI",
++  "productName": "YAO Ui",
+   "identifier": "com.seelen.seelen-ui",
+   "version": "../package.json",
+   "app": {
+@@ -33,11 +33,11 @@
+   "bundle": {
+     "active": true,
+     "createUpdaterArtifacts": true,
+-    "publisher": "Seelen",
++    "publisher": "YAO",
+     "category": "Utility",
+     "copyright": "Copyright © 2024",
+-    "shortDescription": "Seelen UI",
+-    "longDescription": "Seelen UI Fully Customizable Desktop Environment for Windows",
++    "shortDescription": "YAO Ui",
++    "longDescription": "YAO Ui - lightweight desktop environment for Windows (based on Seelen UI, AGPL-3.0)",
+     "licenseFile": "../LICENSE",
+     "homepage": "https://github.com/eythaann/Seelen-UI",
+     "resources": {
+@@ -91,7 +91,7 @@
+           ".slu"
+         ],
+         "name": "seelen-ui.file",
+-        "description": "Seelen UI File",
++        "description": "YAO Ui File",
+         "mimeType": "text/plain",
+         "role": "Viewer"
+       }
