@@ -718,7 +718,7 @@ index 58e4350..e70b389 100644
  fn extract_self_id(value: &Value) -> Result<String> {
      value
 diff --git a/libs/core/src/state/settings/by_widget.rs b/libs/core/src/state/settings/by_widget.rs
-index 28a85be..a672651 100644
+index 28a85be..9c6ffe5 100644
 --- a/libs/core/src/state/settings/by_widget.rs
 +++ b/libs/core/src/state/settings/by_widget.rs
 @@ -14,7 +14,7 @@ const SYSTEM_WIDGET_IDS: &[&str] = &[
@@ -730,24 +730,17 @@ index 28a85be..a672651 100644
  #[cfg_attr(all(feature = "gen-binds", not(feature = "salvo")), derive(ts_rs::TS))]
  #[serde(default)]
  pub struct SettingsByWidget {
-@@ -30,6 +30,30 @@ pub struct SettingsByWidget {
+@@ -30,6 +30,23 @@ pub struct SettingsByWidget {
      pub others: HashMap<WidgetId, GenericWidgetSettings>,
  }
  
 +impl Default for SettingsByWidget {
 +    fn default() -> Self {
-+        // yao-lite: flyouts is event-driven with no widget-trigger entry point, so
-+        // `lazy: true` would leave it permanently unstarted. Default-disable it
-+        // instead (fresh configs only; re-enable in Settings > Widgets) to avoid
-+        // one resident webview. Existing settings.json files are unaffected.
-+        let mut others = HashMap::new();
-+        others.insert(
-+            WidgetId::from("@seelen/flyouts"),
-+            GenericWidgetSettings {
-+                enabled: false,
-+                ..Default::default()
-+            },
-+        );
++        // yao: flyouts (Dynamic Island style volume/brightness/media overlay)
++        // enabled by default per user request; it is event-driven and has no
++        // lazy trigger, so it keeps one resident webview. Disable in
++        // Settings > Widgets to reclaim it. Existing settings.json unaffected.
++        let others = HashMap::new();
 +        Self {
 +            weg: SeelenWegSettings::default(),
 +            fancy_toolbar: FancyToolbarSettings::default(),
@@ -6255,6 +6248,36 @@ index 01937e9..3044944 100644
 -  <line x1="50%" y1="50%" x2="100%" y2="50%" stroke="#fafafa" stroke-width="4%" stroke-dasharray="9.5% 4%" />
 -</svg>
 +<svg width="100%" height="100%" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg"><rect width="256" height="256" rx="48" fill="#111827"/><text x="128" y="172" font-family="Arial,sans-serif" font-size="140" font-weight="700" fill="#f59e0b" text-anchor="middle">Y</text></svg>
+diff --git a/src/static/themes/default/styles/calendar-popup.scss b/src/static/themes/default/styles/calendar-popup.scss
+index 8ef46e5..5302184 100644
+--- a/src/static/themes/default/styles/calendar-popup.scss
++++ b/src/static/themes/default/styles/calendar-popup.scss
+@@ -65,11 +65,25 @@
+     gap: var(--spacing-2xs);
+   }
+ 
++  .calendar-lunar-selected {
++    text-align: center;
++    color: var(--slu-std-fg-secondary-color);
++    margin-bottom: var(--spacing-xs);
++    font-size: 0.85em;
++  }
++
+   .calendar-cell {
+     aspect-ratio: 1;
+     display: flex;
++    flex-direction: column;
+     align-items: center;
+     justify-content: center;
++
++    .calendar-cell-lunar {
++      font-size: 0.65em;
++      color: var(--slu-std-fg-muted-color);
++      line-height: 1.1;
++    }
+     border-radius: var(--radius-s);
+     cursor: pointer;
+ 
 diff --git a/src/static/themes/yao-dark/i18n/description.yml b/src/static/themes/yao-dark/i18n/description.yml
 new file mode 100644
 index 0000000..8545e4e
@@ -13812,6 +13835,57 @@ index 23d132b..e060bf8 100644
 -welcome_message: Siyakwamukela kumenyu yohlelo lokusebenza lwe-Seelen UI.
 +welcome_message: Siyakwamukela kumenyu yohlelo lokusebenza lwe-YAO Ui.
  welcome_message2: Kule thebhu, ungaphina izinhlelo zakho zokusebenza eziyintandokazi.
+diff --git a/src/ui/svelte/calendar-popup/app.svelte b/src/ui/svelte/calendar-popup/app.svelte
+index 5199cf4..79dcdf4 100644
+--- a/src/ui/svelte/calendar-popup/app.svelte
++++ b/src/ui/svelte/calendar-popup/app.svelte
+@@ -6,6 +6,25 @@
+ 
+   const today = moment();
+ 
++  // yao: lunar calendar via built-in Intl chinese calendar (no dependency)
++  const lunarDayFmt = new Intl.DateTimeFormat("zh-CN-u-ca-chinese", { day: "numeric" });
++  const lunarFullFmt = new Intl.DateTimeFormat("zh-CN-u-ca-chinese", {
++    year: "numeric",
++    month: "long",
++    day: "numeric",
++  });
++  function lunarDay(day: moment.Moment): string {
++    try {
++      const parts = lunarDayFmt.formatToParts(day.toDate());
++      const d = parts.find((x) => x.type === "day")?.value ?? "";
++      const names = ["", "初一","初二","初三","初四","初五","初六","初七","初八","初九","初十","十一","十二","十三","十四","十五","十六","十七","十八","十九","二十","廿一","廿二","廿三","廿四","廿五","廿六","廿七","廿八","廿九","三十"];
++      return names[Number(d)] ?? d;
++    } catch { return ""; }
++  }
++  const selectedLunar = $derived.by(() => {
++    try { return lunarFullFmt.format(selectedDate.toDate()); } catch { return ""; }
++  });
++
+   const momentLang = $derived(globalState.momentLang);
+ 
+   // svelte-ignore state_referenced_locally
+@@ -124,6 +143,10 @@
+       </div>
+     </div>
+ 
++    {#if selectedLunar}
++      <div class="calendar-lunar-selected">农历 {selectedLunar}</div>
++    {/if}
++
+     {#if globalState.viewMode === "month"}
+       <!-- Month View -->
+       <div class="calendar-month-view">
+@@ -150,7 +173,8 @@
+                   role="button"
+                   tabindex="0"
+                 >
+-                  {day.format("D")}
++                  <span class="calendar-cell-day">{day.format("D")}</span>
++                  <span class="calendar-cell-lunar">{lunarDay(day)}</span>
+                 </div>
+               {/each}
+             </div>
 diff --git a/src/ui/vanilla/entry-point/_ConsoleWrapper.ts b/src/ui/vanilla/entry-point/_ConsoleWrapper.ts
 index 4f43738..cdbbe4f 100644
 --- a/src/ui/vanilla/entry-point/_ConsoleWrapper.ts
